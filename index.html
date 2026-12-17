@@ -141,22 +141,51 @@ document.getElementById('step2').addEventListener('submit', async (e) => {
     return;
   }
   btn.disabled = true; btn.textContent = 'Submitting…';
-  try {
+  const trySend = async () => {
     const resp = await fetch(SCRIPT_URL, {
       method: 'POST', mode: 'no-cors',
       headers: {'Content-Type': 'text/plain'},
       body: JSON.stringify(payload)
     });
+  };
+  try {
+    await trySend();
     msg.className = 'msg ok';
     msg.innerHTML = '✅ Registered successfully!<br>Station: <b>' + payload.station +
                     '</b><br>IP captured: <b>' + payload.ip + '</b>';
     btn.textContent = 'Registered ✓';
   } catch (err) {
-    msg.className = 'msg err';
-    msg.textContent = 'Submission failed — check internet and try again.';
-    btn.disabled = false; btn.textContent = 'Submit Registration';
+    /* OFFLINE BUFFER: backend down -> keep entry on this phone, auto-send later */
+    const q = JSON.parse(localStorage.getItem('ipq') || '[]');
+    q.push(payload);
+    localStorage.setItem('ipq', JSON.stringify(q));
+    msg.className = 'msg ok';
+    msg.innerHTML = '📋 Server unreachable right now — <b>your entry is saved on this device</b>' +
+                    ' and will be sent automatically when the server is back.' +
+                    '<br>Keep this page open or open it again later.';
+    btn.textContent = 'Saved Offline ✓';
+    btn.disabled = false;
   }
 });
+
+/* AUTO-RETRY: flush any buffered entries on load and every 60s */
+async function flushQueue() {
+  const q = JSON.parse(localStorage.getItem('ipq') || '[]');
+  if (!q.length) return;
+  const keep = [];
+  for (const item of q) {
+    try {
+      await fetch(SCRIPT_URL, {
+        method: 'POST', mode: 'no-cors',
+        headers: {'Content-Type': 'text/plain'},
+        body: JSON.stringify(item)
+      });
+    } catch (e) { keep.push(item); }
+  }
+  localStorage.setItem('ipq', JSON.stringify(keep));
+}
+flushQueue();
+setInterval(flushQueue, 60000);
 </script>
 </body>
 </html>
